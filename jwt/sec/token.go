@@ -1,40 +1,59 @@
 package sec
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
 
-	"github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/metal-stack/metal-lib/auth"
 	"github.com/metal-stack/metal-lib/jwt/grp"
 	"github.com/metal-stack/security"
 )
 
-var signatureAlgorithms = []jose.SignatureAlgorithm{
-	jose.RS256,
-	jose.RS384,
-	jose.RS512,
-	jose.ES256,
-	jose.ES384,
-	jose.ES512,
-	jose.PS256,
-	jose.PS384,
-	jose.PS512,
-	jose.EdDSA,
+var signatureAlgorithms = []string{
+	jwt.SigningMethodRS256.Alg(),
+	jwt.SigningMethodRS384.Alg(),
+	jwt.SigningMethodRS512.Alg(),
+	jwt.SigningMethodES256.Alg(),
+	jwt.SigningMethodES384.Alg(),
+	jwt.SigningMethodES512.Alg(),
+	jwt.SigningMethodPS256.Alg(),
+	jwt.SigningMethodPS384.Alg(),
+	jwt.SigningMethodPS512.Alg(),
+	jwt.SigningMethodEdDSA.Alg(),
+}
+
+// parseUnverified decodes the claims of the given jwt token into claims without verifying its signature.
+// Only tokens signed with one of the supported signatureAlgorithms are accepted.
+func parseUnverified(token string, claims any) error {
+	parser := jwt.NewParser()
+	webToken, parts, err := parser.ParseUnverified(token, jwt.MapClaims{})
+	if err != nil {
+		return fmt.Errorf("error parsing token: %w", err)
+	}
+	if !slices.Contains(signatureAlgorithms, webToken.Method.Alg()) {
+		return fmt.Errorf("error parsing token: unsupported signature algorithm %q", webToken.Method.Alg())
+	}
+
+	payload, err := parser.DecodeSegment(parts[1])
+	if err != nil {
+		return fmt.Errorf("error parsing token claims: %w", err)
+	}
+	err = json.Unmarshal(payload, claims)
+	if err != nil {
+		return fmt.Errorf("error parsing token claims: %w", err)
+	}
+	return nil
 }
 
 // ParseTokenUnvalidated extracts information from the given jwt token without validating it
 func (p *Plugin) ParseTokenUnvalidated(token string) (*security.User, *security.Claims, error) {
 
 	parsedClaims := &security.Claims{}
-	webToken, err := jwt.ParseSigned(token, signatureAlgorithms)
+	err := parseUnverified(token, parsedClaims)
 	if err != nil {
-		return nil, nil, fmt.Errorf("error parsing token: %w", err)
-	}
-
-	err = webToken.UnsafeClaimsWithoutVerification(parsedClaims)
-	if err != nil {
-		return nil, nil, fmt.Errorf("error parsing token claims: %w", err)
+		return nil, nil, err
 	}
 
 	user, err := p.ExtractUserProcessGroups(parsedClaims)
@@ -51,14 +70,9 @@ func (p *Plugin) ParseTokenUnvalidated(token string) (*security.User, *security.
 func ParseTokenUnvalidatedUnfiltered(token string) (*security.User, *auth.Claims, error) {
 
 	parsedClaims := &auth.Claims{}
-	webToken, err := jwt.ParseSigned(token, signatureAlgorithms)
+	err := parseUnverified(token, parsedClaims)
 	if err != nil {
-		return nil, nil, fmt.Errorf("error parsing token: %w", err)
-	}
-
-	err = webToken.UnsafeClaimsWithoutVerification(parsedClaims)
-	if err != nil {
-		return nil, nil, fmt.Errorf("error parsing token claims: %w", err)
+		return nil, nil, err
 	}
 
 	// check federated claims

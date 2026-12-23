@@ -1,10 +1,12 @@
 package jwt
 
 import (
+	"encoding/json"
+	"fmt"
 	"time"
 
-	"github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/lestrrat-go/jwx/v4/jwk"
 	"github.com/metal-stack/security"
 )
 
@@ -15,32 +17,36 @@ type ExtendedClaims struct {
 	FederatedClaims map[string]string `json:"federated_claims"`
 }
 
-// CreateToken creates a jwt token with the given claims
-func CreateToken(signer jose.Signer, cl any, privateClaims ...any) (string, error) {
-	builder := jwt.Signed(signer).Claims(cl)
-	for i := range privateClaims {
-		builder = builder.Claims(privateClaims[i])
+// CreateToken creates a jwt token with the given claims, signed with the given private key and method.
+// All given claims are merged into one claim set, later claims override earlier ones.
+func CreateToken(method jwt.SigningMethod, privKey jwk.Key, cl any, privateClaims ...any) (string, error) {
+	merged := jwt.MapClaims{}
+	for _, c := range append([]any{cl}, privateClaims...) {
+		raw, err := json.Marshal(c)
+		if err != nil {
+			return "", fmt.Errorf("unable to marshal claims: %w", err)
+		}
+		err = json.Unmarshal(raw, &merged)
+		if err != nil {
+			return "", fmt.Errorf("unable to merge claims: %w", err)
+		}
 	}
-	raw, err := builder.Serialize()
-	if err != nil {
-		return "", err
-	}
-	return raw, nil
+	return security.CreateToken(method, privKey, merged)
 }
 
 func GenerateToken(tenant string, grps []string, issuedAt, expiresAt time.Time) (string, error) {
-	alg := jose.RS256
+	alg := jwt.SigningMethodRS256
 
 	_, privateKey, err := security.CreateWebkeyPair(alg, "sig", 0)
 	if err != nil {
 		return "", err
 	}
 
-	cl := jwt.Claims{
+	cl := jwt.RegisteredClaims{
 		Issuer:    "https://dex.test.metal-stack.io/dex",
 		Subject:   "achim",
-		Audience:  jwt.Audience{"theAudience"},
-		Expiry:    jwt.NewNumericDate(expiresAt),
+		Audience:  jwt.ClaimStrings{"theAudience"},
+		ExpiresAt: jwt.NewNumericDate(expiresAt),
 		IssuedAt:  jwt.NewNumericDate(issuedAt),
 		NotBefore: nil,
 	}
@@ -57,11 +63,7 @@ func GenerateToken(tenant string, grps []string, issuedAt, expiresAt time.Time) 
 		FederatedClaims: fed,
 	}
 
-	signer := security.MustMakeSigner(alg, privateKey)
-
-	token, err := CreateToken(signer, cl, privateClaims)
-
-	return token, err
+	return CreateToken(alg, privateKey, cl, privateClaims)
 }
 
 // DexTokenGenerator provides MustCreateTokenAndKeys as the dex-variant-impl of the security.TokenProvider to create tokens for testing.
@@ -70,7 +72,7 @@ type DexTokenGenerator struct {
 }
 
 // MustCreateTokenAndKeys creates a keyset and token, panics on error
-func (d *DexTokenGenerator) MustCreateTokenAndKeys(cfg *security.TokenCfg) (token string, pubKey jose.JSONWebKey, privKey jose.JSONWebKey) {
+func (d *DexTokenGenerator) MustCreateTokenAndKeys(cfg *security.TokenCfg) (token string, pubKey jwk.Key, privKey jwk.Key) {
 	token, pubKey, privKey, err := d.CreateTokenAndKeys(cfg)
 	if err != nil {
 		panic(err)
@@ -79,17 +81,17 @@ func (d *DexTokenGenerator) MustCreateTokenAndKeys(cfg *security.TokenCfg) (toke
 }
 
 // CreateTokenAndKeys creates a keyset and token
-func (d *DexTokenGenerator) CreateTokenAndKeys(cfg *security.TokenCfg) (token string, pubKey jose.JSONWebKey, privKey jose.JSONWebKey, err error) {
+func (d *DexTokenGenerator) CreateTokenAndKeys(cfg *security.TokenCfg) (token string, pubKey jwk.Key, privKey jwk.Key, err error) {
 	pubKey, privKey, err = security.CreateWebkeyPair(cfg.Alg, "sig", cfg.KeyBitlength)
 	if err != nil {
-		return "", jose.JSONWebKey{}, jose.JSONWebKey{}, err
+		return "", nil, nil, err
 	}
 
-	cl := jwt.Claims{
+	cl := jwt.RegisteredClaims{
 		Issuer:    cfg.IssuerUrl,
 		Subject:   cfg.Subject,
 		Audience:  cfg.Audience,
-		Expiry:    jwt.NewNumericDate(cfg.ExpiresAt),
+		ExpiresAt: jwt.NewNumericDate(cfg.ExpiresAt),
 		NotBefore: jwt.NewNumericDate(cfg.IssuedAt),
 		IssuedAt:  jwt.NewNumericDate(cfg.IssuedAt),
 		ID:        cfg.Id,
@@ -102,11 +104,9 @@ func (d *DexTokenGenerator) CreateTokenAndKeys(cfg *security.TokenCfg) (token st
 		FederatedClaims: d.FederatedClaims,
 	}
 
-	signer := security.MustMakeSigner(cfg.Alg, privKey)
-
-	token, err = CreateToken(signer, cl, pcl)
+	token, err = CreateToken(cfg.Alg, privKey, cl, pcl)
 	if err != nil {
-		return "", jose.JSONWebKey{}, jose.JSONWebKey{}, err
+		return "", nil, nil, err
 	}
 
 	return token, pubKey, privKey, nil
