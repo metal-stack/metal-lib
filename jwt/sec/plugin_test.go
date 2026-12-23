@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/go-cmp/cmp"
 	"github.com/metal-stack/metal-lib/jwt/grp"
 	"github.com/metal-stack/security"
@@ -193,8 +193,8 @@ func TestGenericOIDCExtractUserProcessGroups(t *testing.T) {
 					ClientID: "client123",
 				},
 				claims: &security.GenericOIDCClaims{
-					Claims: jwt.Claims{
-						Audience: jwt.Audience{"audience"},
+					RegisteredClaims: jwt.RegisteredClaims{
+						Audience: jwt.ClaimStrings{"audience"},
 					},
 					Roles:             []string{},
 					EMail:             "hans@demo.de",
@@ -216,8 +216,8 @@ func TestGenericOIDCExtractUserProcessGroups(t *testing.T) {
 					ClientID: "client123",
 				},
 				claims: &security.GenericOIDCClaims{
-					Claims: jwt.Claims{
-						Audience: jwt.Audience{"audience"},
+					RegisteredClaims: jwt.RegisteredClaims{
+						Audience: jwt.ClaimStrings{"audience"},
 					},
 					Roles:             []string{"tnnt_kaas-all-all-admin"},
 					EMail:             "hans@demo.de",
@@ -247,8 +247,8 @@ func TestGenericOIDCExtractUserProcessGroups(t *testing.T) {
 					ClientID: "client123",
 				},
 				claims: &security.GenericOIDCClaims{
-					Claims: jwt.Claims{
-						Audience: jwt.Audience{"audience"},
+					RegisteredClaims: jwt.RegisteredClaims{
+						Audience: jwt.ClaimStrings{"audience"},
 					},
 					Roles:             []string{"TnRg_Srv_Appkaas-all-all-admin_Full"},
 					EMail:             "hans@demo.de",
@@ -278,8 +278,8 @@ func TestGenericOIDCExtractUserProcessGroups(t *testing.T) {
 					ClientID: "client123",
 				},
 				claims: &security.GenericOIDCClaims{
-					Claims: jwt.Claims{
-						Audience: jwt.Audience{"audience"},
+					RegisteredClaims: jwt.RegisteredClaims{
+						Audience: jwt.ClaimStrings{"audience"},
 					},
 					Roles: []string{
 						"tnnt_k8s-all-all-group1",
@@ -327,8 +327,8 @@ func TestGenericOIDCExtractUserProcessGroups(t *testing.T) {
 					ClientID: "client123",
 				},
 				claims: &security.GenericOIDCClaims{
-					Claims: jwt.Claims{
-						Audience: jwt.Audience{"audience"},
+					RegisteredClaims: jwt.RegisteredClaims{
+						Audience: jwt.ClaimStrings{"audience"},
 					},
 					Roles: []string{
 						"TnRg_Srv_Appk8s-all#all-all-role_Full",
