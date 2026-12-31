@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -549,12 +550,8 @@ func (c *ContextManager) writeContextConfig(ctxs *contextConfig) error {
 		return err
 	}
 
-	defaultPath, err := c.cfg.defaultConfigDirectory()
-	if err != nil {
-		return fmt.Errorf("failed to get default config directory: %w", err)
-	}
-	if defaultPath == path.Dir(dest) {
-		err = c.cfg.Fs.MkdirAll(defaultPath, 0700)
+	if !viper.IsSet(keyConfig) {
+		err = c.cfg.Fs.MkdirAll(path.Dir(dest), 0700)
 		if err != nil {
 			return fmt.Errorf("unable to ensure default config directory: %w", err)
 		}
@@ -705,22 +702,28 @@ func (c *ContextCmdConfig) configPath() (string, error) {
 		return viper.GetString(keyConfig), nil
 	}
 
-	dir, err := c.defaultConfigDirectory()
-	if err != nil {
-		return "", err
+	home, err := os.UserHomeDir()
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if !filepath.IsAbs(base) {
+		if err != nil {
+			return "", err
+		}
+		base = path.Join(home, ".config")
 	}
 
-	return path.Join(dir, c.ConfigName), nil
-}
-
-func (c *ContextCmdConfig) defaultConfigDirectory() (string, error) {
-	// TODO implement XDG specification?
-	h, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
+	xdg := path.Join(base, c.ConfigDirName, c.ConfigName)
+	if exists, err := afero.Exists(c.Fs, xdg); err != nil || exists {
+		return xdg, err
 	}
 
-	return path.Join(h, "."+c.ConfigDirName), nil
+	// Keep reading and updating an existing legacy file, but create new files under XDG.
+	if home != "" {
+		legacy := path.Join(home, "."+c.ConfigDirName, c.ConfigName)
+		if exists, err := afero.Exists(c.Fs, legacy); err != nil || exists {
+			return legacy, err
+		}
+	}
+	return xdg, nil
 }
 
 func contextSorter() *multisort.Sorter[*Context] {
