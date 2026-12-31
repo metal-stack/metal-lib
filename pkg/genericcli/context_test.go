@@ -1062,3 +1062,37 @@ func TestContextManager_SetProject(t *testing.T) {
 
 	runConsoleTests(t, tests)
 }
+
+func TestContextCmdConfig_configPath(t *testing.T) {
+	const legacy = "/home/user/.tool/custom.yaml"
+	const xdg = "/settings/tool/custom.yaml"
+	const fallback = "/home/user/.config/tool/custom.yaml"
+
+	for _, tt := range []struct {
+		name, configHome, explicit, want string
+		files                            []string
+	}{
+		{"explicit flag wins", "/settings", "/custom", "/custom", []string{xdg, legacy}},
+		{"prefer XDG", "/settings", "", xdg, []string{xdg, legacy}},
+		{"keep existing legacy file", "/settings", "", legacy, []string{legacy}},
+		{"new config", "/settings", "", xdg, nil},
+		{"unset XDG", "", "", fallback, []string{fallback, legacy}},
+		{"ignore relative XDG", "relative", "", fallback, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", "/home/user")
+			t.Setenv("XDG_CONFIG_HOME", tt.configHome)
+			if tt.explicit != "" {
+				viper.Set(keyConfig, tt.explicit)
+				t.Cleanup(func() { viper.Set(keyConfig, nil) })
+			}
+			cfg := ContextCmdConfig{Fs: afero.NewMemMapFs(), ConfigDirName: "tool", ConfigName: "custom.yaml"}
+			for _, file := range tt.files {
+				require.NoError(t, afero.WriteFile(cfg.Fs, file, nil, 0600))
+			}
+			got, err := cfg.configPath()
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
